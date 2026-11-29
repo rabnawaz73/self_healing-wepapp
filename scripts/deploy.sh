@@ -115,7 +115,7 @@ if [[ -n "$function_result" ]]; then
       -var="image_uri=$IMAGE_URI" \
       -var="app_version=$APP_VERSION" \
       'aws_lambda_alias.live[0]' \
-      "$FUNCTION_NAME:$LAMBDA_ALIAS"
+      "$FUNCTION_NAME/$LAMBDA_ALIAS"
   fi
 fi
 
