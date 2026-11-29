@@ -87,7 +87,7 @@ jobs:
           platforms: linux/amd64
           push: true
           provenance: false
-          tags: ${{ steps.login-ecr.outputs.registry }}/cloudrescue:sha-${{ github.sha }}
+          tags: ${{ steps.login-ecr.outputs.registry }}/cloudrescue:sha-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
@@ -96,7 +96,7 @@ jobs:
 
       - name: Apply infrastructure, verify health, and roll back on failure
         env:
-          IMAGE_URI: ${{ steps.login-ecr.outputs.registry }}/cloudrescue:sha-${{ github.sha }}
+          IMAGE_URI: ${{ steps.login-ecr.outputs.registry }}/cloudrescue:sha-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           APP_VERSION: ${{ github.sha }}
           AWS_REGION: ${{ vars.AWS_REGION }}
           FUNCTION_NAME: cloudrescue
