@@ -10,9 +10,6 @@ permissions:
   contents: read
   id-token: write
 
-env:
-  AWS_REGION: us-east-1
-
 jobs:
   test-and-container:
     name: Test and build container
@@ -32,6 +29,9 @@ jobs:
       - name: Run automated tests
         run: python -m pytest -v
 
+      - name: Check deployment script syntax
+        run: for script in scripts/*.sh; do bash -n "$script"; done
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -47,7 +47,11 @@ jobs:
   deploy:
     name: Build, push, and deploy
     needs: [test-and-container, validate-terraform]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      vars.DSQL_ENDPOINT != '' &&
+      vars.DSQL_CLUSTER_ARN != ''
     runs-on: ubuntu-latest
 
     permissions:
@@ -56,6 +60,11 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Require order-management token
+        env:
+          ADMIN_API_TOKEN: ${{ secrets.ADMIN_API_TOKEN }}
+        run: test -n "$ADMIN_API_TOKEN"
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -80,26 +89,23 @@ jobs:
           provenance: false
           tags: ${{ steps.login-ecr.outputs.registry }}/cloudrescue:sha-${{ github.sha }}
 
-      - name: Deploy container to Lambda
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Apply infrastructure, verify health, and roll back on failure
         env:
           IMAGE_URI: ${{ steps.login-ecr.outputs.registry }}/cloudrescue:sha-${{ github.sha }}
-        run: |
-          if error=$(aws lambda get-function \
-            --function-name cloudrescue \
-            --query 'Configuration.FunctionName' \
-            --output text 2>&1); then
-            aws lambda update-function-code \
-              --function-name cloudrescue \
-              --image-uri "$IMAGE_URI" \
-              --publish
-            aws lambda wait function-updated \
-              --function-name cloudrescue
-          elif [[ "$error" == *"ResourceNotFoundException"* ]]; then
-            echo "::notice::Image pushed to ECR; Terraform will create the Lambda function."
-          else
-            printf '%s\n' "$error" >&2
-            exit 1
-          fi
+          APP_VERSION: ${{ github.sha }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          FUNCTION_NAME: cloudrescue
+          LAMBDA_ALIAS: live
+          TERRAFORM_WORKSPACE: cloudrescue-888583764374
+          TF_VAR_dsql_endpoint: ${{ vars.DSQL_ENDPOINT }}
+          TF_VAR_dsql_cluster_arn: ${{ vars.DSQL_CLUSTER_ARN }}
+          TF_VAR_admin_api_token: ${{ secrets.ADMIN_API_TOKEN }}
+        run: bash scripts/deploy.sh
 
   validate-terraform:
     name: Validate Terraform

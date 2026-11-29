@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from app import config
 from app.main import app
+from app.store import DSQLStore, get_store
 
 
 client = TestClient(app)
@@ -41,6 +42,18 @@ def test_health_returns_unhealthy_when_failure_is_forced(monkeypatch):
         "version": "1.0",
         "service": "CloudRescue",
     }
+
+
+def test_health_fails_closed_when_dsql_is_not_configured(monkeypatch):
+    monkeypatch.setattr(config, "DSQL_ENDPOINT", "")
+    app.dependency_overrides[get_store] = DSQLStore
+    try:
+        response = client.get("/health")
+    finally:
+        app.dependency_overrides.pop(get_store, None)
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["status"] == "unhealthy"
 
 
 def test_version_returns_deployed_version():

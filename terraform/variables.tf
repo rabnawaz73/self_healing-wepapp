@@ -28,6 +28,18 @@ variable "app_version" {
   default     = "1.0"
 }
 
+variable "lambda_alias" {
+  description = "Stable Lambda alias used by the public Function URL"
+  type        = string
+  default     = "live"
+}
+
+variable "deployment_version" {
+  description = "Optional published version to pin the alias to during rollback"
+  type        = string
+  default     = ""
+}
+
 variable "github_owner" {
   description = "GitHub account or organization allowed to assume the deployment role"
   type        = string
@@ -56,4 +68,36 @@ variable "github_branch" {
   description = "GitHub branch allowed to assume the deployment role"
   type        = string
   default     = "main"
+}
+
+variable "dsql_endpoint" {
+  description = "Aurora DSQL cluster endpoint; leave empty until a cluster is approved and configured"
+  type        = string
+  default     = ""
+
+  validation {
+    condition = (
+      (var.dsql_endpoint == "" && var.dsql_cluster_arn == "" && var.admin_api_token == "") ||
+      (var.dsql_endpoint != "" && var.dsql_cluster_arn != "" && var.admin_api_token != "")
+    )
+    error_message = "Configure the DSQL endpoint, cluster ARN, and admin API token together, or leave all three empty."
+  }
+}
+
+variable "dsql_cluster_arn" {
+  description = "Exact Aurora DSQL cluster ARN for the Lambda dsql:DbConnect permission"
+  type        = string
+  default     = ""
+}
+
+variable "admin_api_token" {
+  description = "Bearer token for the order-management API; stored in Terraform state"
+  type        = string
+  sensitive   = true
+  default     = ""
+
+  validation {
+    condition     = var.admin_api_token == "" || length(var.admin_api_token) >= 32
+    error_message = "admin_api_token must be at least 32 characters when configured."
+  }
 }

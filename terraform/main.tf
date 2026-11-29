@@ -1,5 +1,14 @@
 terraform {
-  required_version = ">= 1.6.0"
+  required_version = ">= 1.10.0"
+
+  backend "s3" {
+    bucket               = "cloudrescue-terraform-state-888583764374-us-east-1"
+    key                  = "cloudrescue/terraform.tfstate"
+    region               = "us-east-1"
+    encrypt              = true
+    use_lockfile         = true
+    workspace_key_prefix = "workspaces"
+  }
 
   required_providers {
     aws = {
@@ -20,3 +29,5 @@ provider "aws" {
     }
   }
 }
+
+data "aws_caller_identity" "current" {}
