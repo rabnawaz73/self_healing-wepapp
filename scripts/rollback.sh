@@ -10,21 +10,23 @@ TERRAFORM_WORKSPACE="${TERRAFORM_WORKSPACE:-cloudrescue-888583764374}"
 : "${AWS_REGION:?AWS_REGION must be set}"
 : "${IMAGE_URI:?IMAGE_URI must be set}"
 : "${APP_VERSION:?APP_VERSION must be set}"
-: "${PREVIOUS_VERSION:?PREVIOUS_VERSION must be set}"
+: "${PREVIOUS_LAMBDA_VERSION:?PREVIOUS_LAMBDA_VERSION must be set}"
+: "${PREVIOUS_APP_VERSION:?PREVIOUS_APP_VERSION must be set}"
+PRESERVE_LEGACY_FUNCTION_URL="${PRESERVE_LEGACY_FUNCTION_URL:-false}"
 
 export TF_WORKSPACE="$TERRAFORM_WORKSPACE"
 
 cd "$TERRAFORM_DIR"
 terraform init -input=false
-terraform workspace select "$TF_WORKSPACE"
 terraform apply -auto-approve -input=false \
   -var="image_uri=$IMAGE_URI" \
   -var="app_version=$APP_VERSION" \
-  -var="deployment_version=$PREVIOUS_VERSION"
+  -var="lambda_version_override=$PREVIOUS_LAMBDA_VERSION" \
+  -var="preserve_legacy_function_url=$PRESERVE_LEGACY_FUNCTION_URL"
 
 FUNCTION_URL="$(terraform output -raw function_url)"
 python "$ROOT_DIR/scripts/health_check.py" \
   "$FUNCTION_URL" \
-  --expected-version "$PREVIOUS_VERSION"
+  --expected-version "$PREVIOUS_APP_VERSION"
 
-echo "Rollback verified: $FUNCTION_NAME:$LAMBDA_ALIAS serves version $PREVIOUS_VERSION"
+echo "Rollback verified: $FUNCTION_NAME:$LAMBDA_ALIAS serves Lambda version $PREVIOUS_LAMBDA_VERSION (application version $PREVIOUS_APP_VERSION)"

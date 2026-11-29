@@ -156,8 +156,18 @@ Then configure:
   and the `ADMIN_API_TOKEN` secret described above. The workflow never creates
   an Aurora DSQL cluster; that requires separate approval and provisioning.
 
-The workflow selects the `cloudrescue-888583764374` workspace, passes the immutable
-image URI and commit SHA to Terraform, and verifies the alias-backed Function URL.
-Once the alias is used, its Function URL is different from the former unqualified
-Function URL; use the `function_url` Terraform output as the current URL. The first
-deployment has no previous published version to restore if its health check fails.
+The workflow selects the `cloudrescue-888583764374` workspace, publishes an
+immutable Lambda version, points the `live` alias at it, and health-checks the
+alias-qualified Function URL against the application commit SHA. On failure it
+restores the alias to the previous numeric Lambda version and checks for that
+version's `APP_VERSION`; these are separate identifiers.
+
+The first migration from the current unqualified Function URL is a one-time public
+URL change. The workflow retains the old URL and permission while creating the
+alias-qualified URL and permission, checks the new alias URL, and only then removes
+the old endpoint. The alias URL stays stable across later deployments because
+deployments update the alias target rather than replacing the URL. After the
+migration, retrieve the canonical URL with
+`terraform -chdir=terraform output -raw function_url`. A completely new Lambda
+function has no previous version to roll back to; an existing function without an
+alias is first given a published rollback baseline.

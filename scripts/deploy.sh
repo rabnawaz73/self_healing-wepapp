@@ -13,7 +13,9 @@ TERRAFORM_WORKSPACE="${TERRAFORM_WORKSPACE:-cloudrescue-888583764374}"
 
 export TF_WORKSPACE="$TERRAFORM_WORKSPACE"
 
-PREVIOUS_VERSION=""
+PREVIOUS_LAMBDA_VERSION=""
+PREVIOUS_APP_VERSION=""
+PRESERVE_LEGACY_FUNCTION_URL=false
 DEPLOYMENT_STARTED=false
 
 rollback_after_failure() {
@@ -21,9 +23,11 @@ rollback_after_failure() {
   trap - EXIT
 
   if [[ "$exit_code" -ne 0 && "$DEPLOYMENT_STARTED" == true ]]; then
-    if [[ -n "$PREVIOUS_VERSION" ]]; then
-      echo "Deployment health check failed; restoring Lambda alias $LAMBDA_ALIAS to version $PREVIOUS_VERSION." >&2
-      if ! PREVIOUS_VERSION="$PREVIOUS_VERSION" \
+    if [[ -n "$PREVIOUS_LAMBDA_VERSION" ]]; then
+      echo "Deployment health check failed; restoring Lambda alias $LAMBDA_ALIAS to Lambda version $PREVIOUS_LAMBDA_VERSION (application version $PREVIOUS_APP_VERSION)." >&2
+      if ! PREVIOUS_LAMBDA_VERSION="$PREVIOUS_LAMBDA_VERSION" \
+        PREVIOUS_APP_VERSION="$PREVIOUS_APP_VERSION" \
+        PRESERVE_LEGACY_FUNCTION_URL="$PRESERVE_LEGACY_FUNCTION_URL" \
         IMAGE_URI="$IMAGE_URI" \
         APP_VERSION="$APP_VERSION" \
         AWS_REGION="$AWS_REGION" \
@@ -44,7 +48,6 @@ trap rollback_after_failure EXIT
 
 cd "$TERRAFORM_DIR"
 terraform init -input=false
-terraform workspace select "$TF_WORKSPACE"
 
 function_result="$(aws lambda get-function \
   --function-name "$FUNCTION_NAME" \
@@ -68,17 +71,44 @@ if [[ -n "$function_result" ]]; then
       exit 1
     fi
 
-    PREVIOUS_VERSION="$(aws lambda publish-version \
+    PREVIOUS_LAMBDA_VERSION="$(aws lambda publish-version \
       --function-name "$FUNCTION_NAME" \
       --query Version \
       --output text)"
     aws lambda create-alias \
       --function-name "$FUNCTION_NAME" \
       --name "$LAMBDA_ALIAS" \
-      --function-version "$PREVIOUS_VERSION" >/dev/null
-    alias_result="$PREVIOUS_VERSION"
+      --function-version "$PREVIOUS_LAMBDA_VERSION" >/dev/null
+    alias_result="$PREVIOUS_LAMBDA_VERSION"
   }
-  PREVIOUS_VERSION="$alias_result"
+  PREVIOUS_LAMBDA_VERSION="$alias_result"
+
+  PREVIOUS_APP_VERSION="$(aws lambda get-function-configuration \
+    --function-name "$FUNCTION_NAME" \
+    --qualifier "$PREVIOUS_LAMBDA_VERSION" \
+    --query 'Environment.Variables.APP_VERSION' \
+    --output text)" || {
+    echo "Could not read the previous version's application version; refusing to deploy without a verifiable rollback." >&2
+    exit 1
+  }
+  if [[ -z "$PREVIOUS_APP_VERSION" || "$PREVIOUS_APP_VERSION" == "None" ]]; then
+    echo "The previous Lambda version has no APP_VERSION; refusing to deploy without a verifiable rollback." >&2
+    exit 1
+  fi
+
+  legacy_url_result="$(aws lambda get-function-url-config \
+    --function-name "$FUNCTION_NAME" \
+    --query FunctionUrl \
+    --output text 2>&1)" || {
+    if [[ "$legacy_url_result" != *"ResourceNotFoundException"* ]]; then
+      printf '%s\n' "$legacy_url_result" >&2
+      exit 1
+    fi
+    legacy_url_result=""
+  }
+  if [[ -n "$legacy_url_result" && "$legacy_url_result" != "None" ]]; then
+    PRESERVE_LEGACY_FUNCTION_URL=true
+  fi
 
   if ! terraform state list | grep -Fxq 'aws_lambda_alias.live[0]'; then
     terraform import -input=false \
@@ -92,9 +122,28 @@ fi
 DEPLOYMENT_STARTED=true
 terraform apply -auto-approve -input=false \
   -var="image_uri=$IMAGE_URI" \
-  -var="app_version=$APP_VERSION"
+  -var="app_version=$APP_VERSION" \
+  -var="preserve_legacy_function_url=$PRESERVE_LEGACY_FUNCTION_URL"
 
 FUNCTION_URL="$(terraform output -raw function_url)"
 python "$ROOT_DIR/scripts/health_check.py" "$FUNCTION_URL" --expected-version "$APP_VERSION"
 DEPLOYMENT_STARTED=false
+
+if [[ "$PRESERVE_LEGACY_FUNCTION_URL" == true ]]; then
+  echo "Alias URL is healthy; removing the former unqualified Function URL."
+  if ! terraform apply -auto-approve -input=false \
+    -var="image_uri=$IMAGE_URI" \
+    -var="app_version=$APP_VERSION" \
+    -var="preserve_legacy_function_url=false"; then
+    echo "Deployment is healthy at $FUNCTION_URL, but legacy Function URL cleanup failed; inspect Terraform state before retrying." >&2
+    exit 1
+  fi
+fi
+
+FINAL_FUNCTION_URL="$(terraform output -raw function_url)"
+if [[ "$FINAL_FUNCTION_URL" != "$FUNCTION_URL" ]]; then
+  echo "The alias Function URL changed during legacy URL cleanup; inspect Terraform outputs before using the endpoint." >&2
+  exit 1
+fi
+
 echo "Deployment $APP_VERSION is healthy at $FUNCTION_URL"

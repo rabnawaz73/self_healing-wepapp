@@ -61,8 +61,18 @@ resource "aws_lambda_alias" "live" {
 
   name             = var.lambda_alias
   function_name    = aws_lambda_function.app[0].function_name
-  function_version = var.deployment_version == "" ? aws_lambda_function.app[0].version : var.deployment_version
+  function_version = var.lambda_version_override == "" ? aws_lambda_function.app[0].version : var.lambda_version_override
   description      = "Healthy production version"
+}
+
+moved {
+  from = aws_lambda_function_url.app
+  to   = aws_lambda_function_url.legacy
+}
+
+moved {
+  from = aws_lambda_permission.function_url_invoke
+  to   = aws_lambda_permission.function_url_invoke_legacy
 }
 
 resource "aws_lambda_function_url" "app" {
@@ -86,7 +96,7 @@ resource "aws_lambda_function_url" "app" {
 resource "aws_lambda_permission" "function_url_invoke" {
   count = var.image_uri == "" ? 0 : 1
 
-  statement_id             = "FunctionURLInvokeAllowPublicAccess"
+  statement_id             = "FunctionURLInvokeAllowPublicAccessLive"
   action                   = "lambda:InvokeFunction"
   function_name            = aws_lambda_function.app[0].function_name
   qualifier                = aws_lambda_alias.live[0].name
@@ -97,6 +107,39 @@ resource "aws_lambda_permission" "function_url_invoke" {
   lifecycle {
     create_before_destroy = true
   }
+}
+
+resource "aws_lambda_function_url" "legacy" {
+  count = var.image_uri != "" && var.preserve_legacy_function_url ? 1 : 0
+
+  function_name      = aws_lambda_function.app[0].function_name
+  authorization_type = "NONE"
+
+  cors {
+    allow_origins = ["*"]
+    allow_methods = ["GET", "POST"]
+    allow_headers = ["content-type"]
+  }
+
+  depends_on = [
+    aws_lambda_function_url.app,
+    aws_lambda_permission.function_url_invoke
+  ]
+}
+
+resource "aws_lambda_permission" "function_url_invoke_legacy" {
+  count = var.image_uri != "" && var.preserve_legacy_function_url ? 1 : 0
+
+  statement_id             = "FunctionURLInvokeAllowPublicAccess"
+  action                   = "lambda:InvokeFunction"
+  function_name            = aws_lambda_function.app[0].function_name
+  principal                = "*"
+  invoked_via_function_url = true
+  depends_on = [
+    aws_lambda_function_url.legacy,
+    aws_lambda_function_url.app,
+    aws_lambda_permission.function_url_invoke
+  ]
 }
 
 output "ecr_repository_url" {

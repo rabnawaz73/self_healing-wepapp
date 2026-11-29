@@ -34,10 +34,21 @@ variable "lambda_alias" {
   default     = "live"
 }
 
-variable "deployment_version" {
-  description = "Optional published version to pin the alias to during rollback"
+variable "lambda_version_override" {
+  description = "Numeric published Lambda version to pin the alias to during rollback"
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.lambda_version_override == "" || can(regex("^[1-9][0-9]*$", var.lambda_version_override))
+    error_message = "lambda_version_override must be empty or a numeric published Lambda version."
+  }
+}
+
+variable "preserve_legacy_function_url" {
+  description = "Keep the former unqualified public Function URL until the alias URL passes health checks"
+  type        = bool
+  default     = false
 }
 
 variable "github_owner" {
