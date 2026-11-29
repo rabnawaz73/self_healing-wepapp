@@ -129,3 +129,11 @@ jobs:
       - name: Validate configuration
         working-directory: terraform
         run: terraform validate
+
+      - name: Initialize DSQL Terraform
+        working-directory: terraform/dsql
+        run: terraform init -backend=false
+
+      - name: Validate DSQL configuration
+        working-directory: terraform/dsql
+        run: terraform validate

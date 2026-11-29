@@ -24,31 +24,57 @@ firewall.
 ## Aurora DSQL setup
 
 The application uses the official Aurora DSQL Python connector with IAM
-authentication and a scoped `cloudrescue_app` database role. It does not create
-or provision a DSQL cluster. Until a cluster, schema, catalog, and role mapping
-are configured, `/health` is unhealthy and deployment health checks will not
-promote the release. The GitHub deployment job is skipped until the DSQL endpoint
-and cluster ARN repository variables are configured.
+authentication and a scoped `cloudrescue_app` database role. The production
+cluster is managed by a separate Terraform root at `terraform/dsql`; it is not
+applied by the ordinary application deployment workflow. That root uses its own
+remote state key, enables deletion protection, and prevents accidental Terraform
+destruction. CI validates it but never applies it.
+
+After the Terraform state backend is ready and production cluster creation is
+approved, use a non-root IAM identity with access to this Terraform state and
+provision the cluster separately. Applying this root creates a billable
+production resource:
+
+```powershell
+terraform -chdir=terraform/dsql init
+terraform -chdir=terraform/dsql plan
+terraform -chdir=terraform/dsql apply
+terraform -chdir=terraform/dsql output -raw dsql_cluster_arn
+terraform -chdir=terraform/dsql output -raw dsql_cluster_identifier
+```
+
+The AWS provider does not export the connection endpoint, so retrieve it from
+the DSQL API using the output identifier:
+
+```powershell
+$clusterId = terraform -chdir=terraform/dsql output -raw dsql_cluster_identifier
+$dsqlEndpoint = aws dsql get-cluster --region us-east-1 --identifier $clusterId --query endpoint --output text
+```
+
+Supply that endpoint and the cluster ARN to the application Terraform root and
+GitHub repository variables. Until the cluster, schema, catalog, and role
+mapping are configured, `/health` is unhealthy and deployment health checks
+will not promote the release. The GitHub deployment job is skipped until the
+DSQL endpoint and cluster ARN repository variables are configured.
 
 For an already-approved cluster, connect with an administrative identity that
-has `dsql:DbConnectAdmin` and run each statement in `database/schema.sql`
-separately. Then create and map the application role (replace `<account-id>` with
-the AWS account that owns the Lambda role):
+has `dsql:DbConnectAdmin` and run each statement in `database/schema.sql` and
+`database/seed.sql` separately. Then create and map the application role (replace
+`<account-id>` with the AWS account that owns the Lambda role):
 
 ```sql
 CREATE ROLE cloudrescue_app WITH LOGIN;
 AWS IAM GRANT cloudrescue_app TO 'arn:aws:iam::<account-id>:role/cloudrescue-lambda-execution';
-GRANT USAGE ON SCHEMA public TO cloudrescue_app;
-GRANT SELECT, INSERT ON public.products TO cloudrescue_app;
+GRANT SELECT ON public.products TO cloudrescue_app;
 GRANT USAGE ON SCHEMA cloudrescue_private TO cloudrescue_app;
-GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA cloudrescue_private TO cloudrescue_app;
-GRANT UPDATE ON cloudrescue_private.orders TO cloudrescue_app;
+GRANT SELECT, INSERT, UPDATE ON cloudrescue_private.orders TO cloudrescue_app;
+GRANT SELECT, INSERT ON cloudrescue_private.order_items TO cloudrescue_app;
 ```
 
-Use the scoped `cloudrescue_app` role to run `database/seed.sql` once. The
-customer name and order records are kept in the separate
-`cloudrescue_private` schema. The application role receives `dsql:DbConnect`
-only for the exact cluster ARN supplied to Terraform.
+Seed the catalog as `admin` before switching to the scoped application role; the
+app role only needs read access to products. Customer names and order records are
+kept in the separate `cloudrescue_private` schema. The application role receives
+`dsql:DbConnect` only for the exact cluster ARN supplied to Terraform.
 
 After configuring the cluster values, run Terraform once with an administrative
 AWS identity so the Lambda execution role receives `dsql:DbConnect` for that
