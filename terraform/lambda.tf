@@ -75,7 +75,7 @@ moved {
   to   = aws_lambda_permission.function_url_invoke_legacy
 }
 
-resource "aws_lambda_function_url" "app" {
+resource "aws_lambda_function_url" "live" {
   count = var.image_uri == "" ? 0 : 1
 
   function_name      = aws_lambda_function.app[0].function_name
@@ -93,7 +93,7 @@ resource "aws_lambda_function_url" "app" {
   }
 }
 
-resource "aws_lambda_permission" "function_url_invoke" {
+resource "aws_lambda_permission" "function_url_invoke_live" {
   count = var.image_uri == "" ? 0 : 1
 
   statement_id             = "FunctionURLInvokeAllowPublicAccessLive"
@@ -102,7 +102,7 @@ resource "aws_lambda_permission" "function_url_invoke" {
   qualifier                = aws_lambda_alias.live[0].name
   principal                = "*"
   invoked_via_function_url = true
-  depends_on               = [aws_lambda_function_url.app]
+  depends_on               = [aws_lambda_function_url.live]
 
   lifecycle {
     create_before_destroy = true
@@ -122,8 +122,8 @@ resource "aws_lambda_function_url" "legacy" {
   }
 
   depends_on = [
-    aws_lambda_function_url.app,
-    aws_lambda_permission.function_url_invoke
+    aws_lambda_function_url.live,
+    aws_lambda_permission.function_url_invoke_live
   ]
 }
 
@@ -137,8 +137,8 @@ resource "aws_lambda_permission" "function_url_invoke_legacy" {
   invoked_via_function_url = true
   depends_on = [
     aws_lambda_function_url.legacy,
-    aws_lambda_function_url.app,
-    aws_lambda_permission.function_url_invoke
+    aws_lambda_function_url.live,
+    aws_lambda_permission.function_url_invoke_live
   ]
 }
 
@@ -155,5 +155,5 @@ output "lambda_alias" {
 }
 
 output "function_url" {
-  value = var.image_uri == "" ? null : aws_lambda_function_url.app[0].function_url
+  value = var.image_uri == "" ? null : aws_lambda_function_url.live[0].function_url
 }
