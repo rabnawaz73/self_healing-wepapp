@@ -103,6 +103,7 @@ data "aws_iam_policy_document" "github_actions" {
       "ecr:DescribeRepositories",
       "ecr:GetLifecyclePolicy",
       "ecr:PutLifecyclePolicy",
+      "ecr:ListTagsForResource",
       "ecr:TagResource",
       "ecr:UntagResource"
     ]
@@ -227,10 +228,20 @@ data "aws_iam_policy_document" "github_actions" {
   }
 
   statement {
+    sid    = "ReadLambdaLogGroupTags"
+    effect = "Allow"
+    actions = [
+      "logs:ListTagsForResource"
+    ]
+    resources = [
+      "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/${var.project_name}"
+    ]
+  }
+
+  statement {
     sid    = "ManageLambdaLogGroup"
     effect = "Allow"
     actions = [
-      "logs:ListTagsForResource",
       "logs:CreateLogGroup",
       "logs:PutRetentionPolicy",
       "logs:TagResource",

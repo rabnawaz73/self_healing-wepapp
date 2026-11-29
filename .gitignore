@@ -14,7 +14,6 @@ build/
 .terraform/
 *.tfstate
 *.tfstate.*
-.terraform.lock.hcl
 
 docker-context/
 *.log
