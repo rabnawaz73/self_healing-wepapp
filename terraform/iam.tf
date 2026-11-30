@@ -161,6 +161,7 @@ data "aws_iam_policy_document" "github_actions" {
       "lambda:UpdateAlias",
       "lambda:CreateAlias",
       "lambda:CreateFunctionUrlConfig",
+      "lambda:DeleteFunctionUrlConfig",
       "lambda:UpdateFunctionUrlConfig",
       "lambda:AddPermission",
       "lambda:RemovePermission",
