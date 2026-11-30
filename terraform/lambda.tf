@@ -66,13 +66,13 @@ resource "aws_lambda_alias" "live" {
 }
 
 moved {
-  from = aws_lambda_function_url.app
-  to   = aws_lambda_function_url.legacy
+  from = aws_lambda_function_url.app[0]
+  to   = aws_lambda_function_url.legacy[0]
 }
 
 moved {
-  from = aws_lambda_permission.function_url_invoke
-  to   = aws_lambda_permission.function_url_invoke_legacy
+  from = aws_lambda_permission.function_url_invoke[0]
+  to   = aws_lambda_permission.function_url_invoke_legacy[0]
 }
 
 resource "aws_lambda_function_url" "live" {
