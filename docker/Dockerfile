@@ -1,5 +1,8 @@
 FROM public.ecr.aws/lambda/python:3.12
 
+RUN dnf update -y rpm --releasever 2023.12.20261112 \
+    && dnf clean all
+
 WORKDIR /var/task
 
 COPY requirements.txt .

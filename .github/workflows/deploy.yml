@@ -95,14 +95,10 @@ jobs:
         env:
           IMAGE_TAG: sha-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
-          aws ecr wait image-scan-complete \
+          python scripts/wait_for_image_scan.py \
             --repository-name cloudrescue \
-            --image-id "imageTag=$IMAGE_TAG"
-          aws ecr describe-image-scan-findings \
-            --repository-name cloudrescue \
-            --image-id "imageTag=$IMAGE_TAG" \
-            --query 'imageScanFindings.findingSeverityCounts' \
-            --output json |
+            --image-tag "$IMAGE_TAG" \
+            --region "$AWS_REGION" |
             python scripts/check_image_scan.py
 
       - name: Set up Terraform
