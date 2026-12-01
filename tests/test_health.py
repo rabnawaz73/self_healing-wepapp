@@ -31,6 +31,34 @@ def test_health_returns_healthy():
     }
 
 
+def test_liveness_does_not_depend_on_dsql(monkeypatch):
+    monkeypatch.setattr(config, "DSQL_ENDPOINT", "")
+    app.dependency_overrides[get_store] = DSQLStore
+    try:
+        response = client.get("/health/live")
+    finally:
+        app.dependency_overrides.pop(get_store, None)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "alive",
+        "version": "1.0",
+        "service": "CloudRescue",
+    }
+
+
+def test_readiness_route_checks_dsql(monkeypatch):
+    monkeypatch.setattr(config, "DSQL_ENDPOINT", "")
+    app.dependency_overrides[get_store] = DSQLStore
+    try:
+        response = client.get("/health/ready")
+    finally:
+        app.dependency_overrides.pop(get_store, None)
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["status"] == "unhealthy"
+
+
 def test_health_returns_unhealthy_when_failure_is_forced(monkeypatch):
     monkeypatch.setattr(config, "FORCE_UNHEALTHY", True)
 

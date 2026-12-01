@@ -28,5 +28,7 @@ FUNCTION_URL="$(terraform output -raw function_url)"
 python "$ROOT_DIR/scripts/health_check.py" \
   "$FUNCTION_URL" \
   --expected-version "$PREVIOUS_APP_VERSION"
+bash "$ROOT_DIR/scripts/mark_known_good.sh" \
+  "$FUNCTION_NAME" "$LAMBDA_ALIAS" "$PREVIOUS_LAMBDA_VERSION" "$PREVIOUS_APP_VERSION"
 
 echo "Rollback verified: $FUNCTION_NAME:$LAMBDA_ALIAS serves Lambda version $PREVIOUS_LAMBDA_VERSION (application version $PREVIOUS_APP_VERSION)"

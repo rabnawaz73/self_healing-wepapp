@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import sys
 import time
 from urllib.error import HTTPError, URLError
@@ -18,35 +19,81 @@ def check_health(
     if attempts < 1:
         raise ValueError("attempts must be at least one")
 
-    health_url = f"{function_url.rstrip('/')}/health"
+    base_url = function_url.rstrip("/")
+    readiness_url = f"{base_url}/health/ready"
+    version_url = f"{base_url}/version"
+    products_url = f"{base_url}/products"
     last_error = "no response"
 
     for attempt in range(attempts):
         try:
-            with urlopen(health_url, timeout=timeout) as response:
+            with urlopen(readiness_url, timeout=timeout) as response:
                 status_code = response.status
                 payload = json.loads(response.read().decode("utf-8"))
 
             if not isinstance(payload, dict):
-                last_error = "health response must be a JSON object"
+                last_error = "readiness response must be a JSON object"
             elif (
-                status_code == 200
-                and payload.get("status") == "healthy"
-                and payload.get("version") == expected_version
+                status_code != 200
+                or payload.get("status") != "healthy"
+                or payload.get("service") != "CloudRescue"
             ):
-                return True
-            else:
                 last_error = (
-                    f"unexpected response (HTTP {status_code}): "
-                    f"status={payload.get('status')!r}, version={payload.get('version')!r}"
+                    f"readiness failed (HTTP {status_code}): "
+                    f"status={payload.get('status')!r}"
                 )
+            elif payload.get("version") != expected_version:
+                last_error = (
+                    "readiness served unexpected version "
+                    f"{payload.get('version')!r}"
+                )
+            else:
+                with urlopen(version_url, timeout=timeout) as response:
+                    version_status = response.status
+                    version_payload = json.loads(response.read().decode("utf-8"))
+
+                if (
+                    version_status != 200
+                    or not isinstance(version_payload, dict)
+                    or version_payload.get("version") != expected_version
+                ):
+                    last_error = "version endpoint did not return the expected version"
+                else:
+                    with urlopen(products_url, timeout=timeout) as response:
+                        products_status = response.status
+                        products_payload = json.loads(response.read().decode("utf-8"))
+
+                    products = (
+                        products_payload.get("products")
+                        if isinstance(products_payload, dict)
+                        else None
+                    )
+                    if (
+                        products_status != 200
+                        or not isinstance(products, list)
+                        or not products
+                        or products_payload.get("count") != len(products)
+                        or any(
+                            not isinstance(product, dict)
+                            or not isinstance(product.get("id"), int)
+                            or not isinstance(product.get("name"), str)
+                            or not product["name"].strip()
+                            or not isinstance(product.get("price"), (int, float))
+                            or not math.isfinite(product["price"])
+                            or product["price"] <= 0
+                            for product in products
+                        )
+                    ):
+                        last_error = "product catalog endpoint returned invalid or empty data"
+                    else:
+                        return True
         except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as error:
             last_error = str(error)
 
         if attempt + 1 < attempts:
             time.sleep(interval)
 
-    print(f"Health check failed for {health_url}: {last_error}", file=sys.stderr)
+    print(f"Deployment health check failed: {last_error}", file=sys.stderr)
     return False
 
 
