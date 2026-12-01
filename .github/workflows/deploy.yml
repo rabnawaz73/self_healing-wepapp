@@ -14,6 +14,8 @@ jobs:
   test-and-container:
     name: Test and build container
     runs-on: ubuntu-latest
+    env:
+      AWS_DEFAULT_REGION: us-east-1
 
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +26,7 @@ jobs:
           cache: pip
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements-dev.txt
 
       - name: Run automated tests
         run: python -m pytest -v
@@ -89,6 +91,20 @@ jobs:
           provenance: false
           tags: ${{ steps.login-ecr.outputs.registry }}/cloudrescue:sha-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
+      - name: Wait for ECR vulnerability scan
+        env:
+          IMAGE_TAG: sha-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          aws ecr wait image-scan-complete \
+            --repository-name cloudrescue \
+            --image-id "imageTag=$IMAGE_TAG"
+          aws ecr describe-image-scan-findings \
+            --repository-name cloudrescue \
+            --image-id "imageTag=$IMAGE_TAG" \
+            --query 'imageScanFindings.findingSeverityCounts' \
+            --output json |
+            python scripts/check_image_scan.py
+
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
         with:
@@ -136,4 +152,12 @@ jobs:
 
       - name: Validate DSQL configuration
         working-directory: terraform/dsql
+        run: terraform validate
+
+      - name: Initialize monitoring Terraform
+        working-directory: terraform/monitoring
+        run: terraform init -backend=false
+
+      - name: Validate monitoring configuration
+        working-directory: terraform/monitoring
         run: terraform validate

@@ -127,6 +127,13 @@ terraform apply -auto-approve -input=false \
 
 FUNCTION_URL="$(terraform output -raw function_url)"
 python "$ROOT_DIR/scripts/health_check.py" "$FUNCTION_URL" --expected-version "$APP_VERSION"
+CURRENT_LAMBDA_VERSION="$(aws lambda get-alias \
+  --function-name "$FUNCTION_NAME" \
+  --name "$LAMBDA_ALIAS" \
+  --query FunctionVersion \
+  --output text)"
+bash "$ROOT_DIR/scripts/mark_known_good.sh" \
+  "$FUNCTION_NAME" "$LAMBDA_ALIAS" "$CURRENT_LAMBDA_VERSION" "$APP_VERSION"
 DEPLOYMENT_STARTED=false
 
 if [[ "$PRESERVE_LEGACY_FUNCTION_URL" == true ]]; then

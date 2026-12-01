@@ -429,8 +429,18 @@ def home() -> str:
     )
 
 
+@router.get("/health/live")
+def health_live() -> dict:
+    return {
+        "status": "alive",
+        "version": config.APP_VERSION,
+        "service": config.SERVICE_NAME,
+    }
+
+
 @router.get("/health")
-def health(store: Store = Depends(get_store)) -> dict:
+@router.get("/health/ready")
+def health_ready(store: Store = Depends(get_store)) -> dict:
     unhealthy = {
         "status": "unhealthy",
         "version": config.APP_VERSION,

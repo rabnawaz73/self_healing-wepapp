@@ -101,6 +101,7 @@ data "aws_iam_policy_document" "github_actions" {
       "ecr:UploadLayerPart",
       "ecr:CreateRepository",
       "ecr:DescribeRepositories",
+      "ecr:DescribeImageScanFindings",
       "ecr:GetLifecyclePolicy",
       "ecr:PutLifecyclePolicy",
       "ecr:ListTagsForResource",

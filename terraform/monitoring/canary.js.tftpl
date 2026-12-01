@@ -1,0 +1,72 @@
+const synthetics = require('@aws/synthetics-puppeteer');
+const baseUrl = '${function_url}';
+
+function requestOptions(path) {
+  const url = new URL(path, baseUrl);
+  return {
+    protocol: url.protocol,
+    hostname: url.hostname,
+    port: url.port || 443,
+    method: 'GET',
+    path: url.pathname,
+    headers: {
+      'User-Agent': synthetics.getCanaryUserAgentString()
+    }
+  };
+}
+
+function jsonResponse(expected, validate) {
+  return async (response) => new Promise((resolve, reject) => {
+    if (response.statusCode !== 200) {
+      reject(new Error('Expected HTTP 200, received ' + response.statusCode));
+      response.resume();
+      return;
+    }
+
+    let body = '';
+    response.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 1048576) {
+        reject(new Error('Response body exceeded 1 MiB'));
+        response.destroy();
+      }
+    });
+    response.on('error', reject);
+    response.on('end', () => {
+      try {
+        const parsed = JSON.parse(body);
+        if (!validate(parsed)) {
+          throw new Error('Response did not satisfy the ' + expected + ' check');
+        }
+        resolve();
+      } catch (error) {
+        reject(error);
+      }
+    });
+  });
+}
+
+exports.handler = async () => {
+  const steps = [
+    ['liveness', '/health/live', (body) => body.status === 'alive' && !!body.version],
+    ['readiness', '/health/ready', (body) => body.status === 'healthy' && !!body.version],
+    ['version', '/version', (body) => !!body.version && body.environment === 'production'],
+    ['catalog', '/products', (body) =>
+      Array.isArray(body.products) && body.products.length > 0 &&
+      body.count === body.products.length]
+  ];
+
+  for (const [name, path, validate] of steps) {
+    await synthetics.executeHttpStep(
+      name,
+      requestOptions(path),
+      jsonResponse(name, validate),
+      {
+        includeRequestHeaders: false,
+        includeResponseHeaders: false,
+        includeRequestBody: false,
+        includeResponseBody: false
+      }
+    );
+  }
+};
