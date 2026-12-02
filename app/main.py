@@ -11,7 +11,7 @@ from app.routes import router
 
 
 app = FastAPI(
-    title="CloudRescue",
+    title="RAB NAWAZ",
     description="A self-healing sample e-commerce application.",
     version="1.0",
 )
