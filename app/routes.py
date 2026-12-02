@@ -176,7 +176,7 @@ HOME_PAGE = """<!doctype html>
       <section class="hero">
         <div>
           <div class="eyebrow">Deployment resilience</div>
-          <h1>Built to recover.</h1>
+          <h1>Built to heal itself.</h1>
           <p>Browse the catalog, build a cart, and place an order. Orders are stored for the team to manage.</p>
         </div>
         <aside class="release">
