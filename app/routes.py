@@ -29,7 +29,7 @@ HOME_PAGE = """<!doctype html>
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>__SERVICE_NAME__</title>
+    <title>RAB NAWAZ</title>
     <style>
       :root {
         --ink: #10233a;
@@ -169,7 +169,7 @@ HOME_PAGE = """<!doctype html>
   </head>
   <body>
     <nav>
-      <div class="brand">Cloud<span>Rescue</span></div>
+      <div class="brand">RAB NAWAZ</div>
       <div class="status" id="health-status">Checking store...</div>
     </nav>
     <main>
@@ -423,8 +423,7 @@ def require_admin(authorization: str | None = Header(default=None)) -> None:
 @router.get("/", response_class=HTMLResponse)
 def home() -> str:
     return (
-        HOME_PAGE.replace("__SERVICE_NAME__", html.escape(config.SERVICE_NAME))
-        .replace("__APP_VERSION__", html.escape(config.APP_VERSION))
+        HOME_PAGE.replace("__APP_VERSION__", html.escape(config.APP_VERSION))
         .replace("__ENVIRONMENT__", html.escape(config.ENVIRONMENT))
     )
 

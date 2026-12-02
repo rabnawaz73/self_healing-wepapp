@@ -106,6 +106,69 @@ jobs:
         with:
           terraform_wrapper: false
 
+      - name: Import existing unqualified Lambda Function URL
+        env:
+          IMAGE_URI: ${{ steps.login-ecr.outputs.registry }}/cloudrescue:sha-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          APP_VERSION: ${{ github.sha }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          FUNCTION_NAME: cloudrescue
+          TERRAFORM_WORKSPACE: cloudrescue-888583764374
+          TF_VAR_dsql_endpoint: ${{ vars.DSQL_ENDPOINT }}
+          TF_VAR_dsql_cluster_arn: ${{ vars.DSQL_CLUSTER_ARN }}
+          TF_VAR_admin_api_token: ${{ secrets.ADMIN_API_TOKEN }}
+        run: |
+          cd terraform
+          export TF_WORKSPACE="$TERRAFORM_WORKSPACE"
+          terraform init -input=false
+
+          url_result="$(aws lambda get-function-url-config \
+            --function-name "$FUNCTION_NAME" \
+            --query FunctionUrl \
+            --output text 2>&1)" || {
+            if [[ "$url_result" == *"ResourceNotFoundException"* ]]; then
+              echo "No existing unqualified Lambda Function URL; skipping import."
+              exit 0
+            fi
+            printf '%s\n' "$url_result" >&2
+            exit 1
+          }
+
+          state_addresses="$(terraform state list)"
+          if ! grep -Fxq 'aws_lambda_function_url.legacy[0]' <<< "$state_addresses" &&
+            ! grep -Fxq 'aws_lambda_function_url.app[0]' <<< "$state_addresses"; then
+            terraform import -input=false \
+              -var="image_uri=$IMAGE_URI" \
+              -var="app_version=$APP_VERSION" \
+              -var="preserve_legacy_function_url=true" \
+              'aws_lambda_function_url.legacy[0]' "$FUNCTION_NAME"
+          fi
+
+          policy_result="$(aws lambda get-policy \
+            --function-name "$FUNCTION_NAME" \
+            --query Policy \
+            --output text 2>&1)" || {
+            if [[ "$policy_result" == *"ResourceNotFoundException"* ]]; then
+              policy_result=""
+            else
+              printf '%s\n' "$policy_result" >&2
+              exit 1
+            fi
+          }
+          if [[ -n "$policy_result" && "$policy_result" != "None" ]] &&
+            jq -e --arg sid "FunctionURLInvokeAllowPublicAccess" \
+              'fromjson | .Statement[]? | select(.Sid == $sid)' <<< "$policy_result" >/dev/null; then
+            state_addresses="$(terraform state list)"
+            if ! grep -Fxq 'aws_lambda_permission.function_url_invoke_legacy[0]' <<< "$state_addresses" &&
+              ! grep -Fxq 'aws_lambda_permission.function_url_invoke[0]' <<< "$state_addresses"; then
+              terraform import -input=false \
+                -var="image_uri=$IMAGE_URI" \
+                -var="app_version=$APP_VERSION" \
+                -var="preserve_legacy_function_url=true" \
+                'aws_lambda_permission.function_url_invoke_legacy[0]' \
+                "$FUNCTION_NAME/FunctionURLInvokeAllowPublicAccess"
+            fi
+          fi
+
       - name: Apply infrastructure, verify health, and roll back on failure
         env:
           IMAGE_URI: ${{ steps.login-ecr.outputs.registry }}/cloudrescue:sha-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
