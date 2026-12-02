@@ -14,7 +14,7 @@ def test_root_returns_the_storefront():
     response = client.get("/")
 
     assert response.status_code == 200
-    assert "<title>RAB NAWAZ</title>" in response.text
+    assert "<title>CloudRescue</title>" in response.text
     assert '<div class="brand">RAB NAWAZ</div>' in response.text
     assert "text/html" in response.headers["content-type"]
 
